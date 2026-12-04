@@ -204,8 +204,11 @@ function drawHook(ctx: CanvasRenderingContext2D, x: number, y: number, angle: nu
 
 function hookPlace(slot: 0 | 1, hook: SceneHook, solo?: boolean) {
   const anchor = anchorFor(slot, solo)
-  if (hook.state === 'swinging') return { anchor, tip: { x: anchor.x, y: anchor.y + REST_LENGTH } }
-  return { anchor, tip: hookTip(slot, hook.angle, hook.length, solo) }
+  const hang = { x: anchor.x, y: anchor.y + REST_LENGTH }
+  // Aiming keeps the hook on the hang point. In flight the tip rides the aim,
+  // and the rope is the vertical drop plus that same aim, so the claw stays on the line.
+  const length = hook.state === 'swinging' ? REST_LENGTH : hook.length
+  return { anchor, hang, tip: hookTip(slot, hook.angle, length, solo) }
 }
 
 function lamp(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, alpha: number) {
@@ -254,12 +257,15 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene) {
   scene.hooks.forEach((hook, index) => {
     if (scene.solo && index === 1) return
     const slot = index as 0 | 1
-    const { anchor, tip } = hookPlace(slot, hook, scene.solo)
+    const { anchor, hang, tip } = hookPlace(slot, hook, scene.solo)
     drawMiner(ctx, anchor.x, anchor.y, slot === scene.you, scene.now, scene.reduce)
     ctx.strokeStyle = '#cbb48a'
     ctx.lineWidth = 2.5
+    ctx.lineJoin = 'round'
+    ctx.lineCap = 'round'
     ctx.beginPath()
     ctx.moveTo(anchor.x, anchor.y)
+    ctx.lineTo(hang.x, hang.y)
     ctx.lineTo(tip.x, tip.y)
     ctx.stroke()
     if (hook.carry) {
