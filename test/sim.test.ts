@@ -251,6 +251,48 @@ test('the clock has to run out before the target can pass the level', () => {
   assert.ok(failed.some((event) => event.type === 'failed'))
 })
 
+test('an empty mine settles before the clock runs out', () => {
+  const won = testMatch()
+  won.items.push(item({ id: 1, kind: 'goldM', x: 180, y: 360 }))
+  won.items[0].alive = false
+  won.target = 100
+  won.progress = 100
+  won.timeLeft = 40
+  const passed = step(won, NONE)
+  assert.equal(won.over, true)
+  assert.equal(won.passed, true)
+  assert.ok(won.timeLeft > 30)
+  assert.ok(passed.some((event) => event.type === 'passed'))
+
+  const lost = testMatch()
+  lost.items.push(item({ id: 1, kind: 'goldM', x: 180, y: 360 }))
+  lost.moles.push(mole({ id: 2, x: 80, y: 400, alive: false }))
+  lost.items[0].alive = false
+  lost.target = 100
+  lost.progress = 40
+  lost.timeLeft = 40
+  const failed = step(lost, NONE)
+  assert.equal(lost.over, true)
+  assert.equal(lost.passed, false)
+  assert.ok(failed.some((event) => event.type === 'failed'))
+
+  const remaining = testMatch()
+  remaining.items.push(item({ id: 1, kind: 'goldM', x: 180, y: 360 }))
+  remaining.timeLeft = 40
+  step(remaining, NONE)
+  assert.equal(remaining.over, false)
+
+  const carrying = testMatch()
+  carrying.items.push(item({ id: 1, kind: 'goldL', x: 180, y: 360, alive: false }))
+  carrying.hooks[0].carry = { id: 1, kind: 'goldL', value: 380, mass: 4.4, r: 27, bag: false }
+  carrying.hooks[0].state = 'swinging'
+  carrying.target = 100
+  carrying.progress = 0
+  carrying.timeLeft = 40
+  step(carrying, NONE)
+  assert.equal(carrying.over, false)
+})
+
 test('level clock starts at 60 and the run eventually outgrows the mine', () => {
   for (const level of [1, 2, 8, 15]) assert.equal(levelSpec(level).timeLimit, 60)
   assert.equal(levelSpec(1).moles, 0)

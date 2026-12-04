@@ -80,7 +80,7 @@ app.innerHTML = `
   </section>
   <section id="fail" class="panel" hidden>
     <div class="plaque">
-      <p class="eyebrow">时间到</p>
+      <p class="eyebrow">结算</p>
       <h2 class="display">这关没过</h2>
       <p class="num" id="fail-score"></p>
       <p class="note">没达到目标，这一局到此结束。</p>
@@ -457,6 +457,25 @@ function drawHome(now: number) {
   })
 }
 
+function fitApp() {
+  const view = window.visualViewport
+  const width = Math.max(1, Math.round(view?.width || document.documentElement.clientWidth))
+  const height = Math.max(1, Math.round(view?.height || window.innerHeight))
+  const root = document.documentElement
+  root.style.setProperty('--app-w', `${width}px`)
+  root.style.setProperty('--app-h', `${height}px`)
+  const ratio = 360 / 640
+  let frameW = width
+  let frameH = Math.round(frameW / ratio)
+  if (frameH > height) {
+    frameH = height
+    frameW = Math.round(frameH * ratio)
+  }
+  const frame = $('frame')
+  frame.style.width = `${frameW}px`
+  frame.style.height = `${frameH}px`
+}
+
 function prepare(canvas: HTMLCanvasElement, box: HTMLElement, cover: boolean) {
   const dpr = Math.min(2, window.devicePixelRatio || 1)
   const width = Math.max(1, box.clientWidth)
@@ -480,6 +499,7 @@ function prepare(canvas: HTMLCanvasElement, box: HTMLElement, cover: boolean) {
 
 function frame(now: number) {
   requestAnimationFrame(frame)
+  fitApp()
   ui.floats = ui.floats.filter((item) => now - item.born < 900)
   ui.blasts = ui.blasts.filter((item) => now - item.born < 450)
   const screen = ui.room?.phase
@@ -589,6 +609,10 @@ window.addEventListener('keydown', (event) => {
 })
 window.addEventListener('pointerdown', () => unlock(), { once: false })
 window.addEventListener('resize', () => {
+  homeMine.width = 0
+  mine.width = 0
+})
+window.visualViewport?.addEventListener('resize', () => {
   homeMine.width = 0
   mine.width = 0
 })

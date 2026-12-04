@@ -375,7 +375,12 @@ export function step(state: SimState, input: StepInput = IDLE_INPUT) {
   state.timeLeft -= DT
   state.elapsed += DT
   state.tick += 1
-  if (state.timeLeft <= 0) {
+  const cleared =
+    state.items.length + state.moles.length > 0 &&
+    state.items.every((item) => !item.alive) &&
+    state.moles.every((mole) => !mole.alive) &&
+    state.hooks.every((hook) => !hook.carry)
+  if (state.timeLeft <= 0 || cleared) {
     state.over = true
     state.passed = state.progress >= state.target
     state.events.push({ type: state.passed ? 'passed' : 'failed' })
