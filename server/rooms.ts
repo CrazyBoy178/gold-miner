@@ -288,6 +288,52 @@ function finish(room: Room, passed: boolean) {
     player.ready = false
     player.vote = null
   }
+  if (room.phase === 'shop') adoptSolo(room)
+  broadcastState(room)
+}
+
+function promoteGuest(room: Room) {
+  if (room.players[0] || !room.players[1]) return
+  const guest = room.players[1]
+  guest.slot = 0
+  room.players[0] = guest
+  room.players[1] = null
+  if (guest.ws) sockets.set(guest.ws, { code: room.code, slot: 0 })
+}
+
+function adoptSolo(room: Room) {
+  if (room.solo || (room.players[0] && room.players[1])) return
+  promoteGuest(room)
+  if (room.players[0] && !room.players[1]) room.solo = true
+}
+
+function vacate(ws: GameSocket) {
+  const seat = sockets.get(ws)
+  if (!seat) return
+  sockets.delete(ws)
+  const room = rooms.get(seat.code)
+  const player = room?.players[seat.slot]
+  if (!room || !player || player.ws !== ws) return
+  player.ws = null
+  room.players[seat.slot] = null
+  if (!room.players[0] && !room.players[1]) {
+    clearTimers(room)
+    rooms.delete(room.code)
+    return
+  }
+  if (room.phase === 'playing') {
+    if (!room.solo) room.banner = '同伴离开了'
+  } else if (room.phase === 'shop') {
+    adoptSolo(room)
+    for (const miner of room.players) {
+      if (!miner) continue
+      miner.ready = false
+    }
+  } else {
+    promoteGuest(room)
+  }
+  markPresence(room)
+  if (room.phase === 'countdown') cancelCountdown(room)
   broadcastState(room)
 }
 
@@ -491,7 +537,7 @@ function onMessage(ws: GameSocket, raw: string) {
     return
   }
   if (message.type === 'leave') {
-    releaseSocket(ws)
+    vacate(ws)
     return
   }
   if (message.type === 'refresh') {

@@ -42,6 +42,7 @@ app.innerHTML = `
   </section>
   <section id="room" class="panel" hidden>
     <div class="wood">
+      <button class="ghost menu-back" id="room-menu" type="button">返回主菜单</button>
       <p class="eyebrow" id="room-eyebrow">把链接发给同伴</p>
       <h2 class="code num" id="code-big"></h2>
       <div id="invite-block">
@@ -66,6 +67,7 @@ app.innerHTML = `
   </section>
   <section id="shop" class="panel" hidden>
     <div class="wood">
+      <button class="ghost menu-back" id="shop-menu" type="button">返回主菜单</button>
       <p class="eyebrow" id="shop-level"></p>
       <h2 class="display" id="shop-title">井口商店</h2>
       <p class="note" id="shop-banner"></p>
@@ -94,7 +96,7 @@ app.innerHTML = `
       <p class="num" id="fail-score"></p>
       <p class="note">没达到目标，这一局到此结束。</p>
       <div class="actions">
-        <button class="primary" id="end-run" type="button">结束</button>
+        <button class="primary" id="end-run" type="button">返回主菜单</button>
       </div>
       <p class="error" id="fail-error"></p>
     </div>
@@ -116,6 +118,7 @@ app.innerHTML = `
       <div class="count" id="count" hidden>3</div>
       <button class="blast" id="blast" type="button" hidden>炸</button>
     </div>
+    <button class="ghost play-menu" id="play-menu" type="button">返回主菜单</button>
   </section>
 `
 
@@ -633,18 +636,25 @@ $('shop-down').addEventListener('click', () => {
   const me = ui.room?.players.find((player) => player.slot === ui.room?.you)
   link.send({ type: 'ready', down: !me?.ready })
 })
-$('end-run').addEventListener('click', () => {
+function backToMenu() {
   unlock()
   link.leave()
   ui.room = null
   ui.snap = null
   ui.pending = null
+  ui.shopPick = null
   ui.error = ''
   const url = new URL(location.href)
   url.search = ''
   history.replaceState(null, '', url)
   renderChrome()
-})
+}
+
+$('room-menu').addEventListener('click', backToMenu)
+$('shop-menu').addEventListener('click', backToMenu)
+$('play-menu').addEventListener('pointerdown', (event) => event.stopPropagation())
+$('play-menu').addEventListener('click', backToMenu)
+$('end-run').addEventListener('click', backToMenu)
 mine.addEventListener('pointerdown', (event) => {
   event.preventDefault()
   fire()
