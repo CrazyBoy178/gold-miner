@@ -11,6 +11,7 @@ const EMPTY_MS = 10 * 60 * 1000
 export type GameSocket = {
   readyState: number
   send: (data: string) => void
+  close?: () => void
 }
 
 type Player = {
@@ -51,7 +52,7 @@ const sockets = new Map<GameSocket, { code: string; slot: 0 | 1 }>()
 let lanUrls: string[] = []
 
 function disconnectMs() {
-  return Number(process.env.GOLD_DISCONNECT_MS || 60_000)
+  return Number(process.env.GOLD_DISCONNECT_MS || 180_000)
 }
 
 export function setLanUrls(urls: string[]) {
@@ -356,6 +357,70 @@ function releaseSocket(ws: GameSocket) {
   broadcastState(room)
 }
 
+function seated(ws: GameSocket) {
+  const seat = sockets.get(ws)
+  if (!seat) return null
+  const room = rooms.get(seat.code)
+  const player = room?.players[seat.slot]
+  if (!room || !player || player.ws !== ws) return null
+  return { room, player }
+}
+
+function refreshCode(ws: GameSocket) {
+  const found = seated(ws)
+  if (!found) return
+  const { room, player } = found
+  if (room.solo) {
+    send(ws, { type: 'error', text: '单人矿井没有邀请码' })
+    return
+  }
+  if (player.slot !== 0) {
+    send(ws, { type: 'error', text: '只有开房的人能换邀请码' })
+    return
+  }
+  if (room.phase !== 'lobby') {
+    send(ws, { type: 'error', text: '现在不能换邀请码' })
+    return
+  }
+  const prev = room.code
+  const next = codeOf()
+  rooms.delete(prev)
+  room.code = next
+  rooms.set(next, room)
+  for (const seat of sockets.values()) {
+    if (seat.code === prev) seat.code = next
+  }
+  broadcastState(room)
+}
+
+function kickGuest(ws: GameSocket) {
+  const found = seated(ws)
+  if (!found) return
+  const { room, player } = found
+  if (player.slot !== 0) {
+    send(ws, { type: 'error', text: '只有开房的人能请人离开' })
+    return
+  }
+  if (room.phase !== 'lobby' && room.phase !== 'shop') {
+    send(ws, { type: 'error', text: '现在不能请人离开' })
+    return
+  }
+  const guest = room.players[1]
+  if (!guest) {
+    send(ws, { type: 'error', text: '现在没有同伴' })
+    return
+  }
+  const guestSocket = guest.ws
+  if (guestSocket) {
+    sockets.delete(guestSocket)
+    send(guestSocket, { type: 'kicked' })
+    guestSocket.close?.()
+  }
+  room.players[1] = null
+  markPresence(room)
+  broadcastState(room)
+}
+
 function onCreate(ws: GameSocket, solo = false) {
   releaseSocket(ws)
   const code = codeOf()
@@ -394,7 +459,7 @@ function onJoin(ws: GameSocket, roomCode: string, token?: string) {
     send(ws, { type: 'error', text: '这是单人矿井' })
     return
   }
-  if (room.phase !== 'lobby') {
+  if (room.phase !== 'lobby' && room.phase !== 'shop') {
     send(ws, { type: 'error', text: '这局已经开始了' })
     return
   }
@@ -427,6 +492,14 @@ function onMessage(ws: GameSocket, raw: string) {
   }
   if (message.type === 'leave') {
     releaseSocket(ws)
+    return
+  }
+  if (message.type === 'refresh') {
+    refreshCode(ws)
+    return
+  }
+  if (message.type === 'kick') {
+    kickGuest(ws)
     return
   }
   const seat = sockets.get(ws)

@@ -46,14 +46,20 @@ app.innerHTML = `
       <h2 class="code num" id="code-big"></h2>
       <div id="invite-block">
         <p class="invite" id="invite"></p>
-        <div class="actions"><button class="primary" id="copy" type="button">复制链接</button></div>
+        <div class="actions">
+          <button class="primary" id="copy" type="button">复制链接</button>
+          <button class="ghost" id="refresh-code" type="button" hidden>换个邀请码</button>
+        </div>
       </div>
       <p class="note" id="who"></p>
       <div class="crew" id="room-crew">
         <p id="room-you-row"><span>你</span><b id="room-you-state">还没点</b></p>
         <p id="room-peer-row"><span>同伴</span><b id="room-peer-state">还没点</b></p>
       </div>
-      <div class="actions"><button class="primary" id="down" type="button">下井</button></div>
+      <div class="actions">
+        <button class="ghost" id="kick" type="button" hidden>请出同伴</button>
+        <button class="primary" id="down" type="button">下井</button>
+      </div>
       <p class="note" id="ready-note"></p>
       <p class="error" id="room-error"></p>
     </div>
@@ -73,7 +79,10 @@ app.innerHTML = `
         <p id="shop-you-row"><span>你</span><b id="shop-you-state">还没点</b></p>
         <p id="shop-peer-row"><span>同伴</span><b id="shop-peer-state">还没点</b></p>
       </div>
-      <div class="actions"><button class="primary" id="shop-down" type="button">下井</button></div>
+      <div class="actions">
+        <button class="ghost" id="shop-kick" type="button" hidden>请出同伴</button>
+        <button class="primary" id="shop-down" type="button">下井</button>
+      </div>
       <p class="note" id="shop-note"></p>
       <p class="error" id="shop-error"></p>
     </div>
@@ -189,6 +198,10 @@ function paintRoom(room: RoomView) {
   $('code-big').textContent = room.code
   $('invite-block').hidden = room.solo
   $('invite').textContent = inviteUrl(room)
+  const host = room.you === 0 && !room.solo
+  const peer = room.players.some((player) => player.slot !== room.you)
+  $<HTMLButtonElement>('refresh-code').hidden = !host
+  $<HTMLButtonElement>('kick').hidden = !(host && peer)
   const me = room.players.find((player) => player.slot === room.you)
   $('who').textContent = room.solo
     ? '井里只有你的钩子。'
@@ -198,7 +211,7 @@ function paintRoom(room: RoomView) {
   down.disabled = room.solo ? false : !room.players.some((player) => player.slot !== room.you && player.online)
   paintCrew(room, 'room-you-row', 'room-you-state', 'room-peer-row', 'room-peer-state')
   $('ready-note').textContent = readyLine(room)
-  $('room-error').textContent = ui.error
+  $('room-error').textContent = ui.error || ui.status
   const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1'
   if (!room.solo && local && room.lanUrls[0]) $('ready-note').textContent += ' 手机请用局域网链接，不要用 localhost。'
 }
@@ -265,17 +278,20 @@ function paintShop(room: RoomView) {
     buy.textContent = price == null || capped ? '买过了' : room.wallet < price ? '钱不够' : `买下 ${price}`
   }
   const me = room.players.find((player) => player.slot === room.you)
+  const host = room.you === 0 && !room.solo
+  const peer = room.players.some((player) => player.slot !== room.you)
+  $<HTMLButtonElement>('shop-kick').hidden = !(host && peer)
   $<HTMLButtonElement>('shop-down').textContent = me?.ready ? '取消准备' : '下井'
   paintCrew(room, 'shop-you-row', 'shop-you-state', 'shop-peer-row', 'shop-peer-state')
   $('shop-note').textContent = readyLine(room)
-  $('shop-error').textContent = ui.error
+  $('shop-error').textContent = ui.error || ui.status
 }
 
 function paintFail(room: RoomView) {
   const progress = room.fail?.progress ?? 0
   const target = room.fail?.target ?? room.shop.nextTarget
   $('fail-score').textContent = `${progress} / ${target}`
-  $('fail-error').textContent = ui.error
+  $('fail-error').textContent = ui.error || ui.status
 }
 
 function paintPlay(room: RoomView) {
@@ -316,24 +332,51 @@ function addFloat(slot: 0 | 1, text: string) {
   ui.floats.push({ x: anchor.x, y: 130, text, born: performance.now() })
 }
 
+function putRoomInUrl(code: string) {
+  const url = new URL(location.href)
+  if (url.searchParams.get('room') === code) return
+  url.searchParams.set('room', code)
+  history.replaceState(null, '', url)
+}
+
+function goHome(error: string) {
+  link.forget()
+  ui.room = null
+  ui.snap = null
+  ui.pending = null
+  ui.error = error
+  const url = new URL(location.href)
+  url.search = ''
+  history.replaceState(null, '', url)
+  renderChrome()
+}
+
 function onServer(message: ServerMsg) {
   if (message.type === 'welcome') {
     link.remember(message.token, message.state.code)
-    const url = new URL(location.href)
-    url.searchParams.set('room', message.state.code)
-    history.replaceState(null, '', url)
+    putRoomInUrl(message.state.code)
     ui.room = message.state
     ui.error = ''
     renderChrome()
     return
   }
   if (message.type === 'state') {
+    if (link.token && message.code !== link.room) link.remember(link.token, message.code)
+    putRoomInUrl(message.code)
     ui.room = message
     if (message.phase === 'playing') ui.error = ''
     renderChrome()
     return
   }
+  if (message.type === 'kicked') {
+    goHome('你被请出了这口井')
+    return
+  }
   if (message.type === 'error') {
+    if (message.text === '房间不存在' || message.text === '这局已经认不出你了') {
+      goHome(message.text)
+      return
+    }
     ui.error = message.text
     renderChrome()
     return
@@ -552,6 +595,18 @@ $('join-form').addEventListener('submit', (event) => {
   }
   link.join(code)
 })
+$('refresh-code').addEventListener('click', () => {
+  unlock()
+  link.send({ type: 'refresh' })
+})
+$('kick').addEventListener('click', () => {
+  unlock()
+  link.send({ type: 'kick' })
+})
+$('shop-kick').addEventListener('click', () => {
+  unlock()
+  link.send({ type: 'kick' })
+})
 $('copy').addEventListener('click', async () => {
   if (!ui.room) return
   const text = inviteUrl(ui.room)
@@ -620,20 +675,33 @@ window.visualViewport?.addEventListener('resize', () => {
 link.onMessage = onServer
 link.onStatus = (text) => {
   ui.status = text
-  if (!ui.room) $('home-error').textContent = ui.error || text
-  if (text && ui.room?.phase === 'playing') {
-    $('play-banner').hidden = false
-    $('play-banner').textContent = text
+  if (!ui.room) {
+    $('home-error').textContent = ui.error || text
+    return
   }
+  if (ui.room.phase === 'playing') {
+    if (text) {
+      $('play-banner').hidden = false
+      $('play-banner').textContent = text
+    } else if (!ui.room.banner) {
+      $('play-banner').hidden = true
+    }
+    return
+  }
+  const slot = ui.room.phase === 'shop' ? 'shop-error' : ui.room.phase === 'failed' ? 'fail-error' : 'room-error'
+  $(slot).textContent = ui.error || text
 }
 
 const params = new URLSearchParams(location.search)
 const queryRoom = (params.get('room') || '').toUpperCase()
 if (queryRoom) link.join(queryRoom)
-else {
-  link.room = ''
-  link.token = ''
-  link.open()
-}
+else if (link.room) link.join(link.room)
+else link.open()
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') link.wake()
+})
+window.addEventListener('pageshow', () => link.wake())
+window.addEventListener('online', () => link.wake())
 
 requestAnimationFrame(frame)

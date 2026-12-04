@@ -1,5 +1,26 @@
 import type { ClientMsg, ServerMsg } from '../shared/types.ts'
 
+const TOKEN_KEY = 'gm-token'
+const ROOM_KEY = 'gm-room'
+
+function readStore(key: string) {
+  try {
+    return localStorage.getItem(key) || sessionStorage.getItem(key) || ''
+  } catch {
+    try { return sessionStorage.getItem(key) || '' } catch { return '' }
+  }
+}
+
+function writeStore(key: string, value: string) {
+  try { sessionStorage.setItem(key, value) } catch { /* private mode */ }
+  try { localStorage.setItem(key, value) } catch { /* private mode */ }
+}
+
+function clearStore(key: string) {
+  try { sessionStorage.removeItem(key) } catch { /* private mode */ }
+  try { localStorage.removeItem(key) } catch { /* private mode */ }
+}
+
 export class Link {
   private ws: WebSocket | null = null
   private queue: ClientMsg[] = []
@@ -7,16 +28,28 @@ export class Link {
   private wantSolo = false
   private stopped = false
   private tries = 0
-  token = sessionStorage.getItem('gm-token') || ''
-  room = sessionStorage.getItem('gm-room') || ''
+  private wakeId = 0
+  token = readStore(TOKEN_KEY)
+  room = readStore(ROOM_KEY)
   onMessage: (message: ServerMsg) => void = () => {}
   onStatus: (text: string) => void = () => {}
 
   remember(token: string, room: string) {
     this.token = token
     this.room = room
-    sessionStorage.setItem('gm-token', token)
-    sessionStorage.setItem('gm-room', room)
+    writeStore(TOKEN_KEY, token)
+    writeStore(ROOM_KEY, room)
+  }
+
+  forget() {
+    this.wantCreate = false
+    this.wantSolo = false
+    this.room = ''
+    this.token = ''
+    this.tries = 0
+    this.wakeId += 1
+    clearStore(TOKEN_KEY)
+    clearStore(ROOM_KEY)
   }
 
   open() {
@@ -40,27 +73,67 @@ export class Link {
       this.queue = []
     }
     ws.onmessage = (event) => {
+      this.wakeId += 1
+      this.tries = 0
       this.onMessage(JSON.parse(String(event.data)) as ServerMsg)
     }
     ws.onclose = () => {
-      if (this.stopped) return
+      if (this.stopped || this.ws !== ws) return
+      if (!this.room && !this.wantCreate) return
       this.tries += 1
-      if (this.tries > 60) {
+      if (this.tries > 180) {
         this.onStatus('连接断了')
         return
       }
       this.onStatus('正在重连')
-      window.setTimeout(() => this.open(), 1000)
+      const epoch = this.wakeId
+      window.setTimeout(() => {
+        if (this.wakeId !== epoch || this.ws !== ws) return
+        this.ws = null
+        this.open()
+      }, 1000)
     }
+  }
+
+  wake() {
+    if (!this.room || this.stopped) return
+    this.tries = 0
+    const ws = this.ws
+    if (ws?.readyState === WebSocket.OPEN) {
+      const id = ++this.wakeId
+      try {
+        ws.send(JSON.stringify({ type: 'join', room: this.room, token: this.token || undefined } satisfies ClientMsg))
+      } catch {
+        this.reopen()
+        return
+      }
+      window.setTimeout(() => {
+        if (this.wakeId !== id) return
+        this.reopen()
+      }, 2500)
+      return
+    }
+    if (ws?.readyState === WebSocket.CONNECTING) return
+    this.reopen()
+  }
+
+  private reopen() {
+    const old = this.ws
+    this.ws = null
+    if (old) {
+      old.onclose = null
+      try { old.close() } catch { /* already closed */ }
+    }
+    this.onStatus('正在重连')
+    this.open()
   }
 
   create(solo = false) {
     this.wantCreate = true
     this.wantSolo = solo
-    this.room = ''
-    this.token = ''
-    sessionStorage.removeItem('gm-token')
-    sessionStorage.removeItem('gm-room')
+    this.forget()
+    this.wantCreate = true
+    this.wantSolo = solo
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.wantCreate = false
       this.wantSolo = false
@@ -71,14 +144,10 @@ export class Link {
   }
 
   leave() {
-    this.wantCreate = false
-    this.wantSolo = false
-    this.room = ''
-    this.token = ''
-    sessionStorage.removeItem('gm-token')
-    sessionStorage.removeItem('gm-room')
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type: 'leave' } satisfies ClientMsg))
+    const ws = this.ws
+    this.forget()
+    if (ws?.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'leave' } satisfies ClientMsg))
     }
   }
 
@@ -86,10 +155,11 @@ export class Link {
     const code = room.trim().toUpperCase()
     if (this.room !== code) {
       this.token = ''
-      sessionStorage.removeItem('gm-token')
+      clearStore(TOKEN_KEY)
     }
     this.room = code
-    sessionStorage.setItem('gm-room', code)
+    writeStore(ROOM_KEY, code)
+    if (this.token) writeStore(TOKEN_KEY, this.token)
     this.wantCreate = false
     const message = { type: 'join', room: code, token: this.token || undefined } satisfies ClientMsg
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(message))

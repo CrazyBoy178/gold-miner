@@ -153,7 +153,7 @@ export type Welcome = {
 
 export type ErrorMsg = { type: 'error'; text: string }
 
-export type ServerMsg = Welcome | RoomView | Snapshot | { type: 'event'; event: SimEvent } | ErrorMsg
+export type ServerMsg = Welcome | RoomView | Snapshot | { type: 'event'; event: SimEvent } | { type: 'kicked' } | ErrorMsg
 
 export type ClientMsg =
   | { type: 'create'; solo?: boolean }
@@ -163,4 +163,6 @@ export type ClientMsg =
   | { type: 'buy'; id: ShopId }
   | { type: 'ready'; down: boolean }
   | { type: 'vote'; choice: Vote }
+  | { type: 'refresh' }
+  | { type: 'kick' }
   | { type: 'leave' }
